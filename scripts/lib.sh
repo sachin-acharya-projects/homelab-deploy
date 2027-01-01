@@ -6,8 +6,7 @@ err()  { echo "::error title=homelab-deploy::$*" >&2; exit 1; }
 note() { echo "homelab-deploy: $*"; }
 
 # GitHub's environment files; tests point these at temporary files.
-: "${GITHUB_ENV:?GITHUB_ENV is not set (not running in GitHub Actions?)}"
-: "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+: "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set (not running in GitHub Actions?)}"
 : "${RUNNER_TEMP:?RUNNER_TEMP is not set}"
 
 # Words of a space/newline-separated list, one per line, no blanks.
