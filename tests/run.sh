@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for the homelab-deploy scripts. No network, no server: docker, tailscale and curl are
-# shellcheck disable=SC2015,SC2016,SC2001  # pass/fail chains; pass() never fails
+# shellcheck disable=SC2015,SC2016,SC2001,SC2034  # pass/fail chains (pass never fails); HD_* are exported by set -a
 # replaced by fakes that record what they were asked to do.   Run: bash tests/run.sh
 set -uo pipefail
 set -a   # every variable a test case sets reaches the scripts
