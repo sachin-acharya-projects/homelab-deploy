@@ -1,0 +1,156 @@
+name: homelab-deploy
+description: >
+  Build and push an app's images to the homelab registry, then deploy it with the server's
+  app-deploy hook over Tailscale SSH (identity-checked with the run's GitHub OIDC token).
+author: sachin-acharya-projects
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  app:
+    description: The app's name on the server (its section in external-services.conf).
+    required: true
+  images:
+    description: >
+      Images to build, one per line: name=context[:dockerfile]. Each is pushed as
+      <registry-host>/<name>:<tag>. Leave empty when the compose files use only public images.
+    required: false
+    default: ""
+  compose-files:
+    description: Compose files to send, space-separated, in -f order. Sent under their base names.
+    required: false
+    default: docker-compose.yml
+  env:
+    description: >
+      The .env lines, one KEY=VALUE per line (usually from secrets). REGISTRY and TAG are added
+      by the action. A line with an empty value is left out unless its key is in required-env.
+    required: false
+    default: ""
+  required-env:
+    description: Keys (space-separated) whose value must be non-empty; the job fails early otherwise.
+    required: false
+    default: ""
+  server-host:
+    description: The server's tailnet host name (secret SERVER_HOST).
+    required: false
+    default: ""
+  registry-host:
+    description: The registry's host name, e.g. registry.example.com (secret REGISTRY_HOST).
+    required: false
+    default: ""
+  registry-username:
+    description: Registry user allowed to push (secret REGISTRY_USERNAME).
+    required: false
+    default: ""
+  registry-password:
+    description: That user's password (secret REGISTRY_PASSWORD).
+    required: false
+    default: ""
+  ts-client-id:
+    description: Tailscale trust credential client ID (secret TS_CLIENT_ID).
+    required: false
+    default: ""
+  ts-audience:
+    description: Tailscale trust credential audience (secret TS_AUDIENCE).
+    required: false
+    default: ""
+  deploy-user:
+    description: The server's deploy account.
+    required: false
+    default: github-deploy
+  tag:
+    description: Image tag. Default is the first 12 characters of the commit SHA.
+    required: false
+    default: ""
+  tag-latest:
+    description: Also tag and push every image as :latest.
+    required: false
+    default: "false"
+  build-args:
+    description: Build arguments for every image, one KEY=VALUE per line.
+    required: false
+    default: ""
+  dry-run:
+    description: Check inputs, render compose and build the images, but don't connect, push or deploy.
+    required: false
+    default: "false"
+
+outputs:
+  tag:
+    description: The image tag that was deployed.
+    value: ${{ steps.prepare.outputs.tag }}
+  images:
+    description: The image references built (space-separated).
+    value: ${{ steps.prepare.outputs.images }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check inputs and write the release bundle
+      id: prepare
+      shell: bash
+      env:
+        HD_APP: ${{ inputs.app }}
+        HD_IMAGES: ${{ inputs.images }}
+        HD_COMPOSE_FILES: ${{ inputs.compose-files }}
+        HD_ENV: ${{ inputs.env }}
+        HD_REQUIRED_ENV: ${{ inputs.required-env }}
+        HD_SERVER_HOST: ${{ inputs.server-host }}
+        HD_REGISTRY_HOST: ${{ inputs.registry-host }}
+        HD_REGISTRY_USERNAME: ${{ inputs.registry-username }}
+        HD_REGISTRY_PASSWORD: ${{ inputs.registry-password }}
+        HD_TS_CLIENT_ID: ${{ inputs.ts-client-id }}
+        HD_TS_AUDIENCE: ${{ inputs.ts-audience }}
+        HD_DEPLOY_USER: ${{ inputs.deploy-user }}
+        HD_TAG: ${{ inputs.tag }}
+        HD_BUILD_ARGS: ${{ inputs.build-args }}
+        HD_DRY_RUN: ${{ inputs.dry-run }}
+      run: '"$GITHUB_ACTION_PATH/scripts/prepare.sh"'
+
+    - name: Render the compose files with the release .env
+      shell: bash
+      env:
+        HD_STATE: ${{ steps.prepare.outputs.state }}
+      run: '"$GITHUB_ACTION_PATH/scripts/check-compose.sh"'
+
+    - name: Connect to the tailnet (Tailscale, OIDC)
+      if: ${{ !contains(fromJSON('["true","yes","1","on"]'), inputs.dry-run) }}
+      uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+      with:
+        oauth-client-id: ${{ inputs.ts-client-id }}
+        audience: ${{ inputs.ts-audience }}
+        tags: tag:ci
+        ping: ${{ inputs.server-host }}
+
+    - name: Build and push the images
+      shell: bash
+      env:
+        HD_STATE: ${{ steps.prepare.outputs.state }}
+        HD_REGISTRY_USERNAME: ${{ inputs.registry-username }}
+        HD_REGISTRY_PASSWORD: ${{ inputs.registry-password }}
+        HD_TAG_LATEST: ${{ inputs.tag-latest }}
+        HD_DRY_RUN: ${{ inputs.dry-run }}
+      run: '"$GITHUB_ACTION_PATH/scripts/build.sh"'
+
+    - name: Deploy on the server (app-deploy over Tailscale SSH)
+      shell: bash
+      env:
+        HD_STATE: ${{ steps.prepare.outputs.state }}
+        HD_SERVER_HOST: ${{ inputs.server-host }}
+        HD_DRY_RUN: ${{ inputs.dry-run }}
+      run: '"$GITHUB_ACTION_PATH/scripts/send.sh"'
+
+    - name: Write the job summary
+      shell: bash
+      env:
+        HD_STATE: ${{ steps.prepare.outputs.state }}
+        HD_DRY_RUN: ${{ inputs.dry-run }}
+      run: '"$GITHUB_ACTION_PATH/scripts/summary.sh"'
+
+    - name: Clean up (registry logout, remove the bundle)
+      if: always()
+      shell: bash
+      env:
+        HD_STATE: ${{ steps.prepare.outputs.state }}
+      run: '"$GITHUB_ACTION_PATH/scripts/cleanup.sh"'

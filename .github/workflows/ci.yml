@@ -1,0 +1,53 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: shellcheck
+        run: shellcheck -x scripts/*.sh tests/run.sh
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -color
+      - name: Tests
+        run: bash tests/run.sh
+
+  # Uses the action itself (dry run): real inputs check, compose render and image build,
+  # without connecting to anything.
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: deploy
+        uses: ./
+        with:
+          app: fixture
+          dry-run: true
+          images: homelab-deploy-fixture=./tests/fixture/web
+          compose-files: tests/fixture/docker-compose.prod.yml
+          required-env: DOMAIN
+          build-args: GREETING=built-by-ci
+          env: |
+            DOMAIN=example.com
+            OPTIONAL=
+      - name: The image was built with the build arg
+        env:
+          IMAGES: ${{ steps.deploy.outputs.images }}
+          TAG: ${{ steps.deploy.outputs.tag }}
+        run: |
+          echo "tag=$TAG images=$IMAGES"
+          [ "$IMAGES" = "registry.invalid/homelab-deploy-fixture:${GITHUB_SHA::12}" ]
+          [ "$(docker run --rm "$IMAGES")" = built-by-ci ]
+      - name: Nothing left behind
+        run: |
+          if ls -d "$RUNNER_TEMP"/homelab-deploy.* 2>/dev/null; then echo "bundle not cleaned up"; exit 1; fi

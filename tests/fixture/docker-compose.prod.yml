@@ -1,0 +1,6 @@
+# Fixture for the action's own CI (dry run): one built image, a required variable.
+services:
+  web:
+    image: ${REGISTRY:?REGISTRY is required}/homelab-deploy-fixture:${TAG:?TAG is required}
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is required}

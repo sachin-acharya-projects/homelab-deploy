@@ -1,0 +1,5 @@
+# Changelog
+
+## 1.0.0 (2027-01-01)
+- First release: inputs check, compose render, Tailscale (OIDC), build and push, app-deploy with the
+  run's GitHub identity token, job summary, cleanup. `dry-run` mode for pull requests and CI.
