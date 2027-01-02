@@ -5,7 +5,7 @@ pushes them to the homelab registry, and hands the release to the server's `app-
 Tailscale SSH. It replaces the ~100-line deploy job each app used to copy.
 
 ```yaml
-- uses: sachin-acharya-projects/homelab-deploy@v1
+- uses: sachin-acharya-projects/homelab-deploy@827d648f6aa7d02b88a4c09b17b9ec0e70dac5a4 # v1.0.1
   with:
     app: myapp
     images: |
@@ -58,7 +58,7 @@ deploy:
   steps:
     - uses: actions/checkout@v7
       with: { persist-credentials: false }
-    - uses: sachin-acharya-projects/homelab-deploy@v1
+    - uses: sachin-acharya-projects/homelab-deploy@827d648f6aa7d02b88a4c09b17b9ec0e70dac5a4 # v1.0.1
       with:
         app: myapp
         # ...as above
@@ -107,10 +107,36 @@ In the app's repo:
 Re-run the Deploy job of an older successful run. Its images, tagged with that commit, are still in
 the registry, and its `.env` is rebuilt from the current secrets.
 
-## Versions
+## Versions and pinning
 
-`@v1` follows the latest 1.x release; breaking changes would come as `v2`. For the strictest pinning,
-use a commit SHA (`@<sha> # v1.0.0`). See [CHANGELOG.md](CHANGELOG.md).
+Pin to a **full commit SHA**, with the version as a comment:
+```yaml
+- uses: sachin-acharya-projects/homelab-deploy@827d648f6aa7d02b88a4c09b17b9ec0e70dac5a4 # v1.0.1
+```
+A SHA can't be moved, so your deploy job runs exactly the code you reviewed. Dependabot's
+`github-actions` ecosystem understands this format and opens a PR for each new release. (`@v1`
+also works and follows the latest 1.x, but it's a moving tag.)
+
+This repo protects its releases: releases are immutable, a ruleset blocks moving or deleting any
+`vX.Y.Z` tag, and `main` can't be force-pushed or deleted. See [CHANGELOG.md](CHANGELOG.md).
+
+## Security model
+
+The security lives **on the server**, in `app-deploy`, not in this action. For every upload it checks:
+- the GitHub identity token: GitHub's signature, issuer, audience `app-deploy`, expiry, single use;
+- that the token's `repository` and `ref` match the app's `deploy.repo` / `deploy.ref`. **`app:` only
+  says what to ask for.** A workflow in repo A that sets `app: <B's app>` is refused, because its token
+  names repo A;
+- the compose files against its policy (no privileged containers, bind mounts, published ports,
+  foreign hostnames, networks or images).
+
+This action is only a client that builds the upload. You can also write the steps yourself (checkout,
+build/push, `.env`, token, `tar | tailscale ssh … app-deploy <app>`): the server treats that upload
+exactly the same way. `required-env` is a fast, client-side check. The server enforces its own
+`deploy.required_env` as well.
+
+What the action does protect: secrets are passed via environment variables (never interpolated
+into scripts), no values are printed, and the registry login and the bundle are removed at the end.
 
 ## Troubleshooting
 
