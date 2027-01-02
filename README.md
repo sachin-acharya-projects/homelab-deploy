@@ -160,17 +160,17 @@ In the app's repo:
 ## Managing the secrets
 
 Each app keeps three lists in step: the deploy step's `env:` input, a production `.env` example
-(`.env.example` or `.env.production.example`, grouped by category), and a `set-secrets.sh`.
-[`extras/set-secrets.sh`](extras/set-secrets.sh) is the template: copy it to the app repo's root and
-edit its `SECRETS` table. Then:
+(`.env.example` or `.env.production.example`, grouped by category), and `scripts/set-secrets.sh`.
+[`extras/set-secrets.sh`](extras/set-secrets.sh) is the template: copy it to the app repo's
+`scripts/` and edit its `SECRETS` table. It works from the repo root wherever it's kept. Then:
 
 ```bash
 cp .env.example .env.production   # git-ignored; fill in only what you want to set
-bash set-secrets.sh --list        # set / missing / obsolete secrets; changes nothing
-bash set-secrets.sh               # set the missing ones (existing kept)
-bash set-secrets.sh --update      # also replace existing ones that have a value in the file
-bash set-secrets.sh --update X    # just X (asks if it has no value)
-bash set-secrets.sh --dry-run ... # show what would change
+bash scripts/set-secrets.sh --list        # set / missing / obsolete secrets; changes nothing
+bash scripts/set-secrets.sh               # set the missing ones (existing kept)
+bash scripts/set-secrets.sh --update      # also replace existing ones that have a value in the file
+bash scripts/set-secrets.sh --update X    # just X (asks if it has no value)
+bash scripts/set-secrets.sh --dry-run ... # show what would change
 ```
 
 It reads values from the environment, then the file (parsed, never sourced), then a prompt. It can

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # set-secrets.sh: set or update the GitHub Actions secrets of an app's homelab-deploy job.
 # Template from sachin-acharya-projects/homelab-deploy (extras/set-secrets.sh). Copy it to the
-# app repo's root, edit the SECRETS table, and keep it in step with the deploy step's `env:`
-# input and the repo's production .env example.
-#   bash set-secrets.sh --help     usage
-#   bash set-secrets.sh --list     what's set / missing / obsolete; changes nothing
+# app repo's scripts/ (it works from the repo root wherever it's kept), edit the SECRETS table,
+# and keep it in step with the deploy step's `env:` input and the repo's production .env example.
+#   bash scripts/set-secrets.sh --help     usage
+#   bash scripts/set-secrets.sh --list     what's set / missing / obsolete; changes nothing
 # Values: environment, then .env.production (git-ignored), then a prompt.
 
 # NAME | group | kind | check | description
@@ -37,11 +37,11 @@ usage() {
   cat <<'EOF'
 Set or update this repo's GitHub Actions secrets (the ones the deploy workflow uses).
 
-  bash set-secrets.sh                  set the secrets that are missing; keep the rest
-  bash set-secrets.sh --update         also replace existing ones that have a value in the file/env
-  bash set-secrets.sh --update A B     replace only A and B (asks for a value if none is given)
-  bash set-secrets.sh --list           show what's set, missing or obsolete; change nothing
-  bash set-secrets.sh --dry-run ...    show what would change; change nothing
+  bash scripts/set-secrets.sh                  set the secrets that are missing; keep the rest
+  bash scripts/set-secrets.sh --update         also replace existing ones that have a value in the file/env
+  bash scripts/set-secrets.sh --update A B     replace only A and B (asks for a value if none is given)
+  bash scripts/set-secrets.sh --list           show what's set, missing or obsolete; change nothing
+  bash scripts/set-secrets.sh --dry-run ...    show what would change; change nothing
 
 Options:
   -f, --file FILE   read values from FILE (KEY=VALUE lines). Default: .env.production, if it exists
@@ -49,7 +49,7 @@ Options:
   -y, --yes         never prompt: secrets without a value are reported and skipped
 
 Where a value comes from, first match wins:
-  1. an environment variable of the same name  (NAME=value bash set-secrets.sh)
+  1. an environment variable of the same name  (NAME=value bash scripts/set-secrets.sh)
   2. the values file (.env.production by default; git-ignored, never commit it)
   3. a prompt (hidden for secret values). Enter = the default, a generated value for
      "generate" secrets, or skip for optional ones.
@@ -73,7 +73,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-cd "$(dirname "$0")"
+# A --file path counts from where you run this; then work from the repo root (where
+# .env.production lives), wherever this script is kept.
+case $FILE in ""|/*) ;; *) FILE=$PWD/$FILE ;; esac
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || dirname "$0")"
 command -v gh >/dev/null || { echo "The GitHub CLI (gh) is required: https://cli.github.com" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "Not logged in: run 'gh auth login' first." >&2; exit 1; }
 
