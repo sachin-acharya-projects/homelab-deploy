@@ -5,7 +5,7 @@ pushes them to the homelab registry, and hands the release to the server's `app-
 Tailscale SSH. It replaces the ~100-line deploy job each app used to copy.
 
 ```yaml
-- uses: sachin-acharya-projects/homelab-deploy@827d648f6aa7d02b88a4c09b17b9ec0e70dac5a4 # v1.0.1
+- uses: sachin-acharya-projects/homelab-deploy@827d648b90aebb2df2f41a07f6886ba6d7ca872e # v1.0.1
   with:
     app: myapp
     images: |
@@ -58,7 +58,7 @@ deploy:
   steps:
     - uses: actions/checkout@v7
       with: { persist-credentials: false }
-    - uses: sachin-acharya-projects/homelab-deploy@827d648f6aa7d02b88a4c09b17b9ec0e70dac5a4 # v1.0.1
+    - uses: sachin-acharya-projects/homelab-deploy@827d648b90aebb2df2f41a07f6886ba6d7ca872e # v1.0.1
       with:
         app: myapp
         # ...as above
@@ -111,7 +111,7 @@ the registry, and its `.env` is rebuilt from the current secrets.
 
 Pin to a **full commit SHA**, with the version as a comment:
 ```yaml
-- uses: sachin-acharya-projects/homelab-deploy@827d648f6aa7d02b88a4c09b17b9ec0e70dac5a4 # v1.0.1
+- uses: sachin-acharya-projects/homelab-deploy@827d648b90aebb2df2f41a07f6886ba6d7ca872e # v1.0.1
 ```
 A SHA can't be moved, so your deploy job runs exactly the code you reviewed. Dependabot's
 `github-actions` ecosystem understands this format and opens a PR for each new release. (`@v1`
