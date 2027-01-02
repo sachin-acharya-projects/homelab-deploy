@@ -4,6 +4,10 @@ A GitHub Action that deploys an app to the home server in one step: it builds th
 pushes them to the homelab registry, and hands the release to the server's `app-deploy` hook over
 Tailscale SSH. It replaces the ~100-line deploy job each app used to copy.
 
+Used by [inkbound](https://github.com/sachin-acharya-projects/inkbound) (two images) and
+[melora](https://github.com/sachin-acharya-projects/melora-music-stream) (one image, its own image
+variable); both are good references.
+
 ```yaml
 - uses: sachin-acharya-projects/homelab-deploy@827d648b90aebb2df2f41a07f6886ba6d7ca872e # v1.0.1
   with:
@@ -64,6 +68,57 @@ deploy:
         # ...as above
 ```
 
+## Examples
+
+**Several images; the compose file uses `${REGISTRY}` and `${TAG}`** (inkbound's pattern):
+```yaml
+images: |
+  myapp-api=./backend
+  myapp-web=./frontend
+compose-files: docker-compose.prod.yml
+# docker-compose.prod.yml:  image: ${REGISTRY}/myapp-api:${TAG}
+```
+
+**One image at the repo root; the compose file takes the full reference in its own variable**
+(melora's pattern). Set `tag` yourself so an `env` line can use it:
+```yaml
+images: myapp=.
+tag: ${{ github.sha }}
+env: |
+  IMAGE=${{ secrets.REGISTRY_HOST }}/myapp:${{ github.sha }}
+# docker-compose.prod.yml:  image: ${IMAGE:?}
+```
+
+**Another Dockerfile, build arguments:**
+```yaml
+images: myapp=.:docker/prod.Dockerfile
+build-args: |
+  APP_VERSION=${{ github.sha }}
+```
+
+**Optional settings:** list them in `env`; an empty one is left out, so the compose file's default
+(`${SMTP_HOST:-mailpit}`) applies. Only `required-env` keys must have a value.
+```yaml
+required-env: DOMAIN POSTGRES_PASSWORD
+env: |
+  DOMAIN=${{ secrets.DOMAIN }}
+  POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
+  SMTP_HOST=${{ secrets.SMTP_HOST }}
+  DEBUG=${{ secrets.DEBUG || 'false' }}
+```
+
+**Try it in a pull request** (no secrets, nothing deployed; checks inputs, renders compose, builds):
+```yaml
+- uses: sachin-acharya-projects/homelab-deploy@<sha> # v1.0.1
+  if: github.event_name == 'pull_request'
+  with:
+    app: myapp
+    dry-run: true
+    images: myapp=.
+    compose-files: docker-compose.prod.yml
+    env: DOMAIN=example.com
+```
+
 ## Inputs
 
 | Input | Default | |
@@ -78,8 +133,8 @@ deploy:
 | `registry-username` / `registry-password` | | A registry user allowed to push. Needed only when `images` is set |
 | `ts-client-id` / `ts-audience` | | The repo's Tailscale trust credential |
 | `deploy-user` | `github-deploy` | The server's deploy account |
-| `tag` | 12 chars of the SHA | Image tag, also `TAG` in `.env` |
-| `tag-latest` | `false` | Also tag and push `:latest` (for compose files that use `:latest`) |
+| `tag` | 12 chars of the SHA | Image tag, also `TAG` in `.env`. Set it (e.g. `${{ github.sha }}`) when an `env` line needs the tag |
+| `tag-latest` | `false` | Also tag and push `:latest`. Prefer deploying the commit tag: `:latest` makes rollbacks and "what's running?" harder |
 | `build-args` | empty | `KEY=VALUE` per line, passed to every build |
 | `dry-run` | `false` | Check, render and build only; no Tailscale, no push, no deploy. Needs no secrets |
 
@@ -99,13 +154,49 @@ In the app's repo:
 1. A Tailscale trust credential for the repo (subject for its `main` branch, tag `tag:ci`). The exact
    subject format is in the homelab's `docs/app-deploy.md` → *Tailscale trust credential for CI*.
 2. Secrets: `TS_CLIENT_ID`, `TS_AUDIENCE`, `SERVER_HOST`, `REGISTRY_HOST`, `REGISTRY_USERNAME`,
-   `REGISTRY_PASSWORD`, plus the app's own.
+   `REGISTRY_PASSWORD`, plus the app's own (see [Managing the secrets](#managing-the-secrets)).
 3. The deploy job above. Try it first with `dry-run: true` in a pull request.
+
+## Managing the secrets
+
+Each app keeps three lists in step: the deploy step's `env:` input, a production `.env` example
+(`.env.example` or `.env.production.example`, grouped by category), and a `set-secrets.sh`.
+[`extras/set-secrets.sh`](extras/set-secrets.sh) is the template: copy it to the app repo's root and
+edit its `SECRETS` table. Then:
+
+```bash
+cp .env.example .env.production   # git-ignored; fill in only what you want to set
+bash set-secrets.sh --list        # set / missing / obsolete secrets; changes nothing
+bash set-secrets.sh               # set the missing ones (existing kept)
+bash set-secrets.sh --update      # also replace existing ones that have a value in the file
+bash set-secrets.sh --update X    # just X (asks if it has no value)
+bash set-secrets.sh --dry-run ... # show what would change
+```
+
+It reads values from the environment, then the file (parsed, never sourced), then a prompt. It can
+generate random values and derive defaults (`https://${DOMAIN}`). It checks values (hosts, URLs,
+no `localhost` in production URLs, key length, leftover `example.com` placeholders) and sends them
+to `gh` on stdin, never printed. A secret that isn't in the deploy step's `env:` never reaches the
+server, so `--list` flags secrets the workflow doesn't use.
+
+## Writing the deploy yourself
+
+The action is a convenience, not a requirement. The server accepts any upload that follows this
+contract, however it's made:
+- stdin of `tailscale ssh <deploy-user>@<server> "sudo -n /usr/local/sbin/app-deploy <app>"` is a
+  tar holding only regular files: `.env`, the app's compose files (names as in `deploy.files`) and
+  `.oidc-token`;
+- `.oidc-token` is the run's GitHub identity token for audience `app-deploy`, fetched from
+  `$ACTIONS_ID_TOKEN_REQUEST_URL&audience=app-deploy` (needs `id-token: write`);
+- images are pushed before the upload; the server never builds.
 
 ## Rollback
 
-Re-run the Deploy job of an older successful run. Its images, tagged with that commit, are still in
-the registry, and its `.env` is rebuilt from the current secrets.
+Re-run the Deploy job of an older successful run. It checks out that commit, rebuilds its images
+under that commit's tag (the earlier push is still in the registry too) and deploys them. The
+`.env` is built from the **current** secrets: rolling back code doesn't roll back a secret change.
+Before rolling back across a database migration, check that the older code works with the newer
+schema.
 
 ## Versions and pinning
 
@@ -153,4 +244,9 @@ into scripts), no values are printed, and the registry login and the bundle are 
 ## Development
 
 `bash tests/run.sh` runs the tests (fake `docker`, `tailscale` and `curl`; no network). CI also runs
-shellcheck, actionlint, and the action itself in dry-run mode on `tests/fixture/`.
+shellcheck (scripts, tests, `extras/`), actionlint, and the action itself in dry-run mode on
+`tests/fixture/`.
+
+Releasing: add the version to [CHANGELOG.md](CHANGELOG.md), tag `vX.Y.Z` on `main`, publish a GitHub
+release for it, and move `v1` (`git tag -f v1 && git push origin -f refs/tags/v1`). Callers pinned by
+SHA then get a Dependabot PR. Tags `vX.Y.Z` can't be moved or deleted afterwards.
